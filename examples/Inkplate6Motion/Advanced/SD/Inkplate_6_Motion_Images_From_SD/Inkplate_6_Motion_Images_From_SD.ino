@@ -1,118 +1,76 @@
 /**
  **************************************************
- *
  * @file        Inkplate_6_Motion_Images_From_SD.ino
- * @brief       Draw a list of images from the MicroSD card
+ * @brief       Show a picture from the microSD card on the whole Inkplate 6MOTION
+ *              screen, in gray mode.
  *
- *              Use the official SD card formatter: https://www.sdcard.org/downloads/formatter/
- *              Format the card to FAT32, copy the images from this sketch folder on the SD card
- *              The supported formats are .bmp, .png and .jpg (without progressive encoding)
+ * @details     Connection: a microSD card, with coastal-town.jpg on it. Power and
+ *              upload over USB-C.
  *
- * For info on how to quickly get started with Inkplate 6MOTION visit docs.inkplate.com
+ * Requirements:
+ * - Board:      Soldered Inkplate 6MOTION
+ * - Hardware:   Inkplate 6MOTION, USB cable, microSD card
+ * - Extra:      A microSD card in the slot
+ * - Serial:     Required, 115200 baud
  *
- * @authors     Borna Biro and Robert Soric for soldered.com
- * @date        January 2025
- ***************************************************/
+ * How to use:
+ * 1) In Boards Manager -> Inkplate MOTION Boards, select "Soldered Inkplate
+ *    6MOTION" from Tools -> Board.
+ * 2) Upload the sketch to Inkplate 6MOTION.
+ * 3) The sketch runs as described above.
+ *
+ * @note        Quick start guide:
+ *              https://docs.soldered.com/inkplate/6motion/quick-start-guide/
+ * @note        Want to learn more about Inkplate? Visit
+ *              https://docs.soldered.com/inkplate/
+ * @note        Looking to get support? Write on our community forum:
+ *              https://community.soldered.com/
+ *
+ * @author      Borna Zelenika @ soldered.com
+ * @date        2026-12-09
+ * @license     GNU GPL V3
+ **************************************************/
 
-// Incldue Inkplate Motion library
-#include "InkplateMotion.h"
+// Next 3 lines are a precaution, you can ignore those, and the example would also work without them
+#ifndef BOARD_INKPLATE6_MOTION
+#error "Wrong board selection for this example, please select Soldered Inkplate 6MOTION in the boards menu."
+#endif
 
-// Create Inkplate Motion object
-Inkplate inkplate;
+// Pull in the Inkplate library
+#include <InkplateMotion.h>
 
-void setup()
-{
-    // Initialize Inkplate Motion Library. Use 4 bit mode
-    inkplate.begin(INKPLATE_GL16);
+// The object that stands for the screen
+Inkplate display;
 
-    // Try to initialize the card
-    if (!inkplate.microSDCardInit())
-    {
-        // There was an error!
-        // Set text options so the user can see the error message
-        inkplate.setTextColor(0, 15);
-        inkplate.setTextSize(3);
-        inkplate.display();
-        // Show message on the screen
-        inkplate.println("microSD card init failed!");
-        inkplate.partialUpdate();
+// setup() runs once, right after the board powers on or resets
+void setup() {
+  Serial.begin(115200);
+  display.begin(INKPLATE_GRAYSCALE);
+  display.clearDisplay();
+  display.setTextColor(0, 15);
+  display.setTextSize(3);
 
-        // Stop the code!
-        while (1)
-            ;
-    }
-    // MicroSD init was successful
+  // Start the card. This answers false when there is no card, or the card cannot be read.
+  if (!display.microSDCardInit()) {
+    display.setCursor(100, 300);
+    display.print("No microSD card");
+    display.display();
+    Serial.println("No microSD card");
+    return;
+  }
 
-    /*
-    Let's draw image1.png, with dithering
-    First parameters is the image path
-    Second and third parameters are x, y coordinates where to print the image (upper left corner)
-    Fourth parameter is color invert (true, false)
-    Fifth is dither (1 - enabled, 0 - disabled)
-    Fourth and fifth are kernel selection, you can use:
-        FS_KERNEL: Floyd-Steinberg
-        STUCKI_KERNEL: Stucki
-        SIERRA_KERNEL: Sierra
-        SIERRA_LITE_KERNEL: Sierra Lite
-        ATKINSON_KERNEL: Atkinson
-        BURKES_KERNEL: Burke
-    The fifth parameter, depending on the Kernel just has the suffix '_SIZE', eg. FS_KERNEL_SIZE
-    */
-
-    if (!inkplate.image.draw("image1.png", 0, 0, false, 1, FS_KERNEL, FS_KERNEL_SIZE))
-    {
-        // Show error on the screen if decode failed
-        inkplate.println("Image decode failed!");
-        inkplate.printf("Decode Err: %d\r\n", inkplate.image.getError());
-        inkplate.partialUpdate();
-    }
-    else
-    {
-        // Otherwise, refresh the screen with a partial update
-        inkplate.partialUpdate();
-    }
-
-    delay(5000); // Wait 5 seconds so that the image can be viewed
-
-    /*
-    Let's draw image2.jpg, without dithering
-    Use 0, NULL, 0 for the last parameters if dithering isn't used
-    */
-
-    if (!inkplate.image.draw("image2.jpg", 0, 0, false, 0, NULL, 0))
-    {
-        // Show error on the screen if decode failed
-        inkplate.println("Image decode failed!");
-        inkplate.printf("Decode Err: %d\r\n", inkplate.image.getError());
-        inkplate.partialUpdate();
-    }
-    else
-    {
-        inkplate.partialUpdate();
-    }
-
-    delay(5000); // Wait 5 seconds so that the image can be viewed
-
-    /*
-    Let's draw image3.bmp, use Sierra Lite dithering
-    */
-
-    if (!inkplate.image.draw("image3.bmp", 0, 0, false, 1, SIERRA_LITE_KERNEL, SIERRA_LITE_KERNEL_SIZE))
-    {
-        // Show error on the screen if decode failed
-        inkplate.println("Image decode failed!");
-        inkplate.printf("Decode Err: %d\r\n", inkplate.image.getError());
-        inkplate.display();
-    }
-    else
-    {
-        // Otherwise, refresh the screen
-        inkplate.display();
-    }
-
-    delay(5000); // Wait 5 seconds so that the image can be viewed
+  // draw() reads the file, turns it into gray levels and draws it with its top left corner at 0, 0.
+  // false: do not swap black and white. 1 and FS_KERNEL: spread the rounding error over the
+  // neighbouring pixels, so the 16 grays look like smooth shading.
+  if (!display.image.draw("coastal-town.jpg", 0, 0, false, 1, FS_KERNEL, FS_KERNEL_SIZE)) {
+    display.setCursor(100, 300);
+    display.print("Cannot show coastal-town.jpg");
+    Serial.print("Image error: ");
+    Serial.println(display.image.getError());
+  }
+  display.display();
 }
 
-void loop()
-{
+// loop() runs over and over. This sketch has nothing to repeat.
+void loop() {
 }

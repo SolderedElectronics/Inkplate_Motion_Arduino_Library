@@ -1,92 +1,79 @@
 /**
  **************************************************
- *
  * @file        Inkplate_6_Motion_Image_From_Web.ino
- * @brief       Connect to Wi-Fi and download and show an image from the web
+ * @brief       Download a picture from the web and show it on the whole Inkplate
+ *              6MOTION screen, in gray mode.
  *
+ * @details     Connection: none. Needs a Wi-Fi network.
  *
- * For info on how to quickly get started with Inkplate 6MOTION visit docs.inkplate.com
+ * Requirements:
+ * - Board:      Soldered Inkplate 6MOTION
+ * - Hardware:   Inkplate 6MOTION, USB cable, Wi-Fi network
+ * - Extra:      Wi-Fi network name and password, set in the sketch
+ * - Serial:     Required, 115200 baud
  *
- * @authors     Borna Biro and Robert Soric for soldered.com
- * @date        January 2025
- ***************************************************/
+ * How to use:
+ * 1) In Boards Manager -> Inkplate MOTION Boards, select "Soldered Inkplate
+ *    6MOTION" from Tools -> Board.
+ * 2) Upload the sketch to Inkplate 6MOTION.
+ * 3) The sketch runs as described above.
+ *
+ * @note        Quick start guide:
+ *              https://docs.soldered.com/inkplate/6motion/quick-start-guide/
+ * @note        Want to learn more about Inkplate? Visit
+ *              https://docs.soldered.com/inkplate/
+ * @note        Looking to get support? Write on our community forum:
+ *              https://community.soldered.com/
+ *
+ * @author      Borna Zelenika @ soldered.com
+ * @date        2026-12-09
+ * @license     GNU GPL V3
+ **************************************************/
 
-// Include Inkplate Motion library
+// Next 3 lines are a precaution, you can ignore those, and the example would also work without them
+#ifndef BOARD_INKPLATE6_MOTION
+#error "Wrong board selection for this example, please select Soldered Inkplate 6MOTION in the boards menu."
+#endif
+
+// Pull in the Inkplate library
 #include <InkplateMotion.h>
 
-Inkplate inkplate; // Create Inkplate object
+// The name and the password of your Wi-Fi network
+#define ssid ""
+#define pass ""
 
-// Change WiFi SSID and password here
-#define WIFI_SSID ""
-#define WIFI_PASS ""
+// The picture to show: a JPG of 1024 x 758 pixels fills the screen exactly
+const char *pictureUrl = "https://learn.soldered.com/inkplate-6motion/files/coastal-town.jpg";
 
-// Link to download the .jpg image from
-char imageUrl[] = {"https://gssc.esa.int/navipedia/images/a/a9/Example.jpg"};
+// The object that stands for the screen
+Inkplate display;
 
-void setup()
-{
-    inkplate.begin(INKPLATE_GRAYSCALE); // Initialize Inkplate in grayscale
+// setup() runs once, right after the board powers on or resets
+void setup() {
+  Serial.begin(115200);
+  display.begin(INKPLATE_GRAYSCALE);
+  display.clearDisplay();
+  display.setTextColor(0, 15);
+  display.setTextSize(3);
 
-    // Set text options
-    inkplate.setCursor(0, 0);
-    inkplate.setTextSize(2);
-    inkplate.setTextColor(0);
-    inkplate.setTextWrap(true);
+  // Wi-Fi runs on a second chip on the board. Start it, then join the network.
+  WiFi.init();
+  WiFi.setMode(INKPLATE_WIFI_MODE_STA);
+  WiFi.begin((char *)ssid, (char *)pass);
+  while (!WiFi.connected()) {
+    delay(500);
+  }
 
-    // Let's initialize the Wi-Fi library:
-    WiFi.init();
-
-    // Set mode to Station
-    WiFi.setMode(INKPLATE_WIFI_MODE_STA);
-
-    // Connect to WiFi:
-    WiFi.begin(WIFI_SSID, WIFI_PASS);
-    // Wait until we're connected, this is strongly reccomended to do!
-    // At least do delay(3000) to give the modem some time to connect
-    inkplate.print("Connecting to Wi-Fi...");
-    while (!WiFi.connected())
-    {
-        inkplate.print('.');
-        inkplate.partialUpdate(true);
-        delay(1000);
-    }
-    inkplate.println("\nSuccessfully connected to Wi-Fi!");
-    inkplate.display();
-
-    /*
-    Let's draw the image from the URL
-    First parameters is the URL
-    Second and third parameters are x, y coordinates where to print the image (upper left corner)
-    Fourth parameter is color invert (true, false)
-    Fifth is dither (1 - enabled, 0 - disabled)
-    Fourth and fifth are kernel selection, you can use:
-        FS_KERNEL: Floyd-Steinberg
-        STUCKI_KERNEL: Stucki
-        SIERRA_KERNEL: Sierra
-        SIERRA_LITE_KERNEL: Sierra Lite
-        ATKINSON_KERNEL: Atkinson
-        BURKES_KERNEL: Burke
-    The fifth parameter, depending on the Kernel just has the suffix '_SIZE', eg. FS_KERNEL_SIZE
-    */
-
-    // Note that progressive-encoded jpg's aren't supported
-    if (!inkplate.image.draw(imageUrl, 0, 0, false, 1, FS_KERNEL, FS_KERNEL_SIZE))
-    {
-        // Show error on the screen if decode failed
-        inkplate.println("Image download or decode failed!");
-        inkplate.printf("Decode Err: %d\r\n", inkplate.image.getError());
-        inkplate.partialUpdate();
-    }
-    else
-    {
-        // Otherwise, refresh the screen with a partial update
-        inkplate.partialUpdate();
-    }
-
-    // Show the image on the display
-    inkplate.display();
+  // draw() downloads the picture, turns it into gray levels and draws it at 0, 0, as in T20
+  if (!display.image.draw(pictureUrl, 0, 0, false, 1, FS_KERNEL, FS_KERNEL_SIZE)) {
+    display.setCursor(100, 300);
+    display.print("Cannot show the picture");
+    Serial.print("Image error: ");
+    Serial.println(display.image.getError());
+  }
+  display.display();
 }
 
-void loop()
-{
+// loop() runs over and over. This sketch has nothing to repeat.
+void loop() {
 }

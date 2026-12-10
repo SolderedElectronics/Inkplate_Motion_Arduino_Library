@@ -1,171 +1,102 @@
 /**
  **************************************************
+ * @file        Inkplate_6_Motion_RTC_Deep_Sleep_Wakeup.ino
+ * @brief       Show a counter on the Inkplate 6MOTION, sleep for 20 seconds, and
+ *              show the counter one higher on every wake-up.
  *
- * @file        Inkplate_6_Motion_RTC_Alarm_Interrupt.ino
- * @brief       How to combine using deep sleep and RTC to wake up at a certain time
+ * @details     Connection: none. Power and upload over USB-C.
  *
- * For info on how to quickly get started with Inkplate 6MOTION visit docs.inkplate.com
+ * Requirements:
+ * - Board:      Soldered Inkplate 6MOTION
+ * - Hardware:   Inkplate 6MOTION, USB cable
+ * - Extra:      None
+ * - Serial:     Not required
  *
- * @authors     Borna Biro and Robert Soric for soldered.com
- * @date        January 2025
- ***************************************************/
+ * How to use:
+ * 1) In Boards Manager -> Inkplate MOTION Boards, select "Soldered Inkplate
+ *    6MOTION" from Tools -> Board.
+ * 2) Upload the sketch to Inkplate 6MOTION.
+ * 3) The sketch runs as described above.
+ *
+ * @note        Quick start guide:
+ *              https://docs.soldered.com/inkplate/6motion/quick-start-guide/
+ * @note        Want to learn more about Inkplate? Visit
+ *              https://docs.soldered.com/inkplate/
+ * @note        Looking to get support? Write on our community forum:
+ *              https://community.soldered.com/
+ *
+ * @author      Borna Zelenika @ soldered.com
+ * @date        2026-12-09
+ * @license     GNU GPL V3
+ **************************************************/
 
-// Include Inkplate Motion Arduino Library
+// Next 3 lines are a precaution, you can ignore those, and the example would also work without them
+#ifndef BOARD_INKPLATE6_MOTION
+#error "Wrong board selection for this example, please select Soldered Inkplate 6MOTION in the boards menu."
+#endif
+
+// Pull in the Inkplate library, then the font file that sits next to this sketch
 #include <InkplateMotion.h>
+#include "SourceSans3_24.h"
 
-// Include custom font (Soldered Font)
-#include "solderedFont30pt7b.h"
+// The object that stands for the screen
+Inkplate display;
 
-// Create Inkplate Motion Library object
-Inkplate inkplate;
+// How long to sleep, in seconds. Up to 59, because the alarm below only looks at the seconds.
+const int sleepSeconds = 20;
 
-// Setting the clock: 12:24:25
-uint8_t hours = 12;
-uint8_t minutes = 24;
-uint8_t seconds = 25;
-uint32_t subSeconds = 0;
-
-// Setting the date: 29/5/2024, Monday
-uint8_t day = 29;
-uint8_t month = 5;
-uint8_t year = 24;
-
-// Recommended way of def. day of week
-uint8_t weekday = RTC_WEEKDAY_MONDAY;
-
-// Not recommended way of def. day of week, but it works
-// uint8_t weekday = 1;
-
-// Set alarm to active 12:24:35 same day
-uint8_t alarmDay = 29;
-uint8_t alarmHour = 12;
-uint8_t alarmMinute = 24;
-uint8_t alarmSeconds = 35;
-
-// Set alarm to be once every day
-// uint32_t alarmMask = RTC_ALARMMASK_DATEWEEKDAY;
-
-// Set alarm to be once every hour
-// uint32_t alarmMask = RTC_ALARMMASK_DATEWEEKDAY | RTC_ALARMMASK_HOURS;
-
-// Set alarm to be once every minute
-uint32_t alarmMask = RTC_ALARMMASK_DATEWEEKDAY | RTC_ALARMMASK_HOURS | RTC_ALARMMASK_MINUTES;
-
-void setup()
-{
-    // Initialize Inkplate Motion Arduino Library
-    inkplate.begin();
-
-    // Clear the screen
-    inkplate.display();
-
-    // Load Soldered Font
-    inkplate.setFont(&solderedFont30pt7b);
-
-    // Initialize RTC library and set it to 24 hour format
-    inkplate.rtc.begin(RTC_HOURFORMAT_24);
-
-    // Clear alarm flag
-    inkplate.rtc.checkForAlarm(true);
-
-    // To use 12 hour format use this initializer
-    // inkplate.rtc.begin(RTC_HOURFORMAT_12, true);
-
-    // Check if the time is already set. If is not, set it!
-    if (!inkplate.rtc.isRTCSet())
-    {
-        inkplate.rtc.setTime(hours, minutes, seconds, subSeconds);
-        inkplate.rtc.setDate(day, month, year, weekday);
-
-        // Enable alarm on RTC Alarm A (Alarm B is still not fully supported yet!)
-        inkplate.rtc.enableAlarm(alarmDay, alarmHour, alarmMinute, alarmSeconds, RTC_ALARM_A, alarmMask);
-
-        // Enable interrupt on alarm event (also waking up from sleep)
-        // We don't want to call any function on wakeup, so we send NULL as argument
-        inkplate.rtc.enableAlarmInterrupt(NULL);
-    }
-
-    // Print new time
-    printTime();
-
-    // Refresh the screen
-    inkplate.display();
-
-    // Disable USB voltage detection on USB OTG (This causes high current consumption in sleep!)
-    HAL_PWREx_DisableUSBVoltageDetector();
-
-    // Use different voltage scale for internal voltage regulator (lower current consumption in sleep mode)
-    HAL_PWREx_ControlStopModeVoltageScaling(PWR_REGULATOR_SVOS_SCALE5);
-
-    // Finally, enter in sleep mode (deep sleep, lowest current consumption, but data is not retained, after wake up,
-    // code starts from begining)
-    deepSleep(); // Code stops here
+// Puts the whole board into its deepest sleep. The sketch stops here, and the next
+// wake-up starts it again from the top, as if the board had just been switched on.
+void goToSleep() {
+  display.peripheralState(INKPLATE_PERIPHERAL_ALL, false);
+  HAL_PWREx_EnterSTANDBYMode(PWR_D3_DOMAIN);
+  HAL_PWREx_EnterSTANDBYMode(PWR_D2_DOMAIN);
+  HAL_PWREx_EnterSTANDBYMode(PWR_D1_DOMAIN);
 }
 
-void loop()
-{
-    // Loop must be empty! No code should be here. Everything needs to be inside setup!
+// setup() runs once, right after the board powers on, resets or wakes up
+void setup() {
+  display.begin(INKPLATE_BLACKWHITE);
+  display.setFont(&SourceSans3_24);
+  display.setTextColor(BLACK, WHITE);
+  display.setTextSize(5);
+
+  // The microcontroller remembers whether it is waking from sleep. After switching on or
+  // an upload it is not. Read that, then clear it for the next time.
+  bool wokeFromSleep = __HAL_PWR_GET_FLAG(PWR_FLAG_SB);
+  __HAL_PWR_CLEAR_FLAG(PWR_FLAG_SB);
+
+  // The clock keeps running in sleep, and so does a small memory next to it, the backup RAM.
+  // The counter lives there. It starts at 0 and goes up by one on every wake-up.
+  display.rtc.begin(RTC_HOURFORMAT_24);
+  int counter = 0;
+  if (wokeFromSleep) {
+    display.rtc.readFromBackupRAM(0, &counter, sizeof(counter));
+    counter = counter + 1;
+  }
+  display.rtc.writeToBackupRAM(0, &counter, sizeof(counter));
+
+  // Show the counter
+  display.clearDisplay();
+  display.setCursor(250, 330);
+  display.print("Woken: ");
+  display.print(counter);
+  display.display();
+
+  // Set the alarm sleepSeconds from now. The mask tells the clock to compare only the
+  // seconds, so the alarm goes off when the seconds reach that value.
+  uint8_t hour, minute, second;
+  uint32_t subSeconds;
+  display.rtc.getTime(&hour, &minute, &second, &subSeconds, NULL, NULL);
+  int alarmSecond = (second + sleepSeconds) % 60;
+  display.rtc.checkForAlarm(true);
+  display.rtc.enableAlarm(0, 0, 0, alarmSecond, RTC_ALARM_A,
+                          RTC_ALARMMASK_DATEWEEKDAY | RTC_ALARMMASK_HOURS | RTC_ALARMMASK_MINUTES);
+  display.rtc.enableAlarmInterrupt(NULL);
+
+  goToSleep();
 }
 
-void deepSleep()
-{
-    HAL_PWREx_EnterSTANDBYMode(PWR_D3_DOMAIN);
-    HAL_PWREx_EnterSTANDBYMode(PWR_D2_DOMAIN);
-    HAL_PWREx_EnterSTANDBYMode(PWR_D1_DOMAIN);
-}
-
-void printTime()
-{
-    // Variables for time and date
-    uint8_t h, m, s, d, mn, y, wk;
-    uint32_t ss;
-
-    // Get time and date data from STM32 internal RTC using pointers
-    // First NULL is for PM/AM indicator (not used in 24 hour mode) and second is for Daylight
-    // Saving (not used in this example)
-    inkplate.rtc.getTime(&h, &m, &s, &ss, NULL, NULL);
-    inkplate.rtc.getDate(&d, &mn, &y, &wk);
-
-    // Clear display and set the text cursor to X = 80, Y = 390
-    inkplate.clearDisplay();
-    inkplate.setCursor(80, 390);
-
-    // Print out the time and date on the Inkplate
-    inkplate.print("Time:");
-    // Print out hours
-    inkplate.print(h, DEC);
-    inkplate.print(':');
-
-    // Print out first and second digit of minutes
-    printWithLeadingZeros(m, 2);
-    inkplate.print(':');
-
-    // Print out first and second digit of seconds
-    printWithLeadingZeros(s, 2);
-    inkplate.print(';');
-    // Print subseconds (if ss = 255 it means 0ms,
-    // if ss = 0 it menas 999ms)
-    printWithLeadingZeros((int)((1 - (ss / 256.0)) * 100), 2);
-
-    // Create the space between time and date
-    inkplate.print("  ");
-
-    // Print out date (by European date format)
-    inkplate.print("Date:");
-    printWithLeadingZeros(d, 2);
-    inkplate.print('.');
-    printWithLeadingZeros(mn, 2);
-    inkplate.print('.');
-    printWithLeadingZeros(y + 2000, 4);
-    inkplate.println('.');
-}
-
-// Helper function to printout number with leading zeros
-void printWithLeadingZeros(uint32_t _number, int _leadingZeros)
-{
-    for (int i = (_leadingZeros - 1); i >= 0; i--)
-    {
-        uint32_t _divider = pow(10, i);
-        inkplate.print((_number / _divider) % 10, DEC);
-    }
+// loop() never runs: every wake-up starts the sketch from setup() again
+void loop() {
 }
