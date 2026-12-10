@@ -1,153 +1,145 @@
 /**
  **************************************************
+ * @file        Inkplate_6_Motion_Simple_RTC.ino
+ * @brief       Show a clock on the Inkplate 6MOTION, using the real-time clock in
+ *              its microcontroller.
  *
- * @file        Inkplate_6_Motion_Fast_Animation.ino
- * @brief       How get internal RTC time & date date on Inkplate 6MOTION
+ * @details     The clock is set to the time at which the sketch was compiled.
+ *              Connection: none, the clock is inside the board. Power and upload
+ *              over USB-C.
  *
- * For info on how to quickly get started with Inkplate 6MOTION visit docs.inkplate.com
+ * Requirements:
+ * - Board:      Soldered Inkplate 6MOTION
+ * - Hardware:   Inkplate 6MOTION, USB cable
+ * - Extra:      None
+ * - Serial:     Not required
  *
- * @authors     Borna Biro and Robert Soric for soldered.com
- * @date        January 2025
- ***************************************************/
+ * How to use:
+ * 1) In Boards Manager -> Inkplate MOTION Boards, select "Soldered Inkplate
+ *    6MOTION" from Tools -> Board.
+ * 2) Upload the sketch to Inkplate 6MOTION.
+ * 3) The sketch runs as described above.
+ *
+ * @note        Quick start guide:
+ *              https://docs.soldered.com/inkplate/6motion/quick-start-guide/
+ * @note        Want to learn more about Inkplate? Visit
+ *              https://docs.soldered.com/inkplate/
+ * @note        Looking to get support? Write on our community forum:
+ *              https://community.soldered.com/
+ *
+ * @author      Borna Zelenika @ soldered.com
+ * @date        2026-12-09
+ * @license     GNU GPL V3
+ **************************************************/
 
-// Include Inkplate Motion Arduino Library
+// Next 3 lines are a precaution, you can ignore those, and the example would also work without them
+#ifndef BOARD_INKPLATE6_MOTION
+#error "Wrong board selection for this example, please select Soldered Inkplate 6MOTION in the boards menu."
+#endif
+
+// Pull in the Inkplate library, then the font file that sits next to this sketch
 #include <InkplateMotion.h>
+#include "SourceSans3_24.h"
 
-// Include custom font (Soldered Font)
-#include "solderedFont30pt7b.h"
+// The time library, to work out the weekday from the date
+#include <time.h>
 
-// Create Inkplate Motion Library object
-Inkplate inkplate;
+// The object that stands for the screen
+Inkplate display;
 
-// Setting the clock: 12:24:25
-uint8_t hours = 12;
-uint8_t minutes = 24;
-uint8_t seconds = 25;
-uint32_t subSeconds = 0;
+// The names of the weekdays. The clock numbers them from 1 for Monday to 7 for Sunday.
+const char *weekdayNames[] = {"", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
 
-// Setting the date: 29/5/2024, Monday
-uint8_t day = 29;
-uint8_t month = 5;
-uint8_t year = 24;
-
-// Recommended way of def. day of week
-uint8_t weekday = RTC_WEEKDAY_MONDAY;
-
-// Not recommended way of def. day of week, but it works
-// uint8_t weekday = 1;
-
-// Checks for change in seconds in order to update print on screen
-uint8_t oldSeconds = seconds;
-
-// Variable keeps track how many times screen was update with partial updates
-int partialUpdateCount = 0;
-
-void setup()
-{
-    // Initialize Inkplate Motion Arduino Library
-    inkplate.begin();
-
-    // Clear the screen
-    inkplate.display();
-
-    // Load Soldered Font
-    inkplate.setFont(&solderedFont30pt7b);
-
-    // Initialize RTC library and set it to 24 hour format
-    inkplate.rtc.begin(RTC_HOURFORMAT_24);
-
-    // To use 12 hour format use this initializer
-    // inkplate.rtc.begin(RTC_HOURFORMAT_12);
-
-    // To reset RTC with every reset of the MCU, set second argument in begin function to true
-    // NOTE: This also works for 12 hour format! :)
-    // inkplate.rtc.begin(RTC_HOURFORMAT_24, true);
-
-    // Check if the time is already set. If is not, set it!
-    if (!inkplate.rtc.isRTCSet())
-    {
-        inkplate.rtc.setTime(hours, minutes, seconds, subSeconds);
-        inkplate.rtc.setDate(day, month, year, weekday);
-    }
+// Print a number with a leading zero, so 7 shows as 07
+void printTwoDigits(int value) {
+  if (value < 10) {
+    display.print('0');
+  }
+  display.print(value);
 }
 
-void loop()
-{
-    // Variables for time and date
-    uint8_t h, m, s, d, mn, y, wk;
-    uint32_t ss;
+// setup() runs once, right after the board powers on or resets
+void setup() {
+  display.begin(INKPLATE_BLACKWHITE);
+  display.clearDisplay();
+  display.display();
 
-    // Get time and date data from STM32 internal RTC using pointers
-    // First NULL is for PM/AM indicator (not used in 24 hour mode) and second is for Daylight
-    // Saving (not used in this example)
-    inkplate.rtc.getTime(&h, &m, &s, &ss, NULL, NULL);
-    inkplate.rtc.getDate(&d, &mn, &y, &wk);
+  // Black text on a white background, in the font from T1, five times its normal size
+  display.setFont(&SourceSans3_24);
+  display.setTextColor(BLACK, WHITE);
+  display.setTextSize(5);
 
-    // If seconds has passed, print out new time and date
-    if (s != oldSeconds)
-    {
-        // Clear display and set the text cursor to X = 80, Y = 390
-        inkplate.clearDisplay();
-        inkplate.setCursor(80, 390);
+  // Make every sixtieth update a full refresh, about once a minute, to clear the leftovers
+  display.setFullUpdateTreshold(59);
 
-        // Update the variable for the seconds to avoid constant screen refresh
-        oldSeconds = s;
+  // Start the clock in 24-hour format
+  display.rtc.begin(RTC_HOURFORMAT_24);
 
-        // Print out the time and date on the Inkplate
-        inkplate.print("Time:");
-        // Print out hours.
-        inkplate.print(h, DEC);
-        inkplate.print(':');
+  // The compiler fills __DATE__ and __TIME__ with the moment the sketch was compiled,
+  // for example "Dec  8 2026" and "14:05:09". sscanf() reads the numbers out of that text.
+  char monthName[4];
+  int day, year, hour, minute, second;
+  sscanf(__DATE__, "%3s %d %d", monthName, &day, &year);
+  sscanf(__TIME__, "%d:%d:%d", &hour, &minute, &second);
 
-        // Print out first and second digit of minutes
-        printWithLeadingZeros(m, 2);
-        inkplate.print(':');
+  // The month is a name. Its place in this list, three letters each, gives its number.
+  const char *months = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  int month = (strstr(months, monthName) - months) / 3 + 1;
 
-        // Print out first and second digit of seconds
-        printWithLeadingZeros(s, 2);
-        inkplate.print(';');
-        // Print subseconds (if ss = 255 it means 0ms,
-        // if ss = 0 it menas 999ms)
-        printWithLeadingZeros((int)((1 - (ss / 256.0)) * 100), 2);
+  // mktime() works out the weekday from the date. It counts 0 for Sunday, the clock counts 7.
+  struct tm compiled = {0};
+  compiled.tm_mday = day;
+  compiled.tm_mon = month - 1;
+  compiled.tm_year = year - 1900;
+  compiled.tm_hour = 12;
+  mktime(&compiled);
+  int weekday = compiled.tm_wday;
+  if (weekday == 0) {
+    weekday = 7;
+  }
 
-        // Create the space between time and date
-        inkplate.print("  ");
-
-        // Print out date (by European date format)
-        inkplate.print("Date:");
-        printWithLeadingZeros(d, 2);
-        inkplate.print('.');
-        printWithLeadingZeros(mn, 2);
-        inkplate.print('.');
-        printWithLeadingZeros(y + 2000, 4);
-        inkplate.println('.');
-
-        // Check if the screen must be updated with fill refresh or partial refresh
-        if (partialUpdateCount > 20)
-        {
-            // Do a full update
-            inkplate.display();
-
-            // Reset the counter
-            partialUpdateCount = 0;
-        }
-        else
-        {
-            // Update the screen and keep the power supply active
-            inkplate.partialUpdate(true);
-
-            // Update the counter for the parital updates
-            partialUpdateCount++;
-        }
-    }
+  // Send the time and the date to the clock. The year is the last two digits.
+  display.rtc.setTime(hour, minute, second, 0);
+  display.rtc.setDate(day, month, year - 2000, weekday);
 }
 
-// Helper function to printout number with leading zeros.
-void printWithLeadingZeros(uint32_t _number, int _leadingZeros)
-{
-    for (int i = (_leadingZeros - 1); i >= 0; i--)
-    {
-        uint32_t _divider = pow(10, i);
-        inkplate.print((_number / _divider) % 10, DEC);
-    }
+// loop() runs over and over
+void loop() {
+  // Read the time and the date back from the clock
+  uint8_t hour, minute, second, day, month, year, weekday;
+  uint32_t subSeconds;
+  display.rtc.getTime(&hour, &minute, &second, &subSeconds, NULL, NULL);
+  display.rtc.getDate(&day, &month, &year, &weekday);
+
+  display.clearDisplay();
+
+  // The time
+  display.setCursor(242, 149);
+  printTwoDigits(hour);
+  display.print(':');
+  printTwoDigits(minute);
+  display.print(':');
+  printTwoDigits(second);
+
+  // The weekday
+  display.setCursor(242, 329);
+  display.print(weekdayNames[weekday]);
+
+  // The date
+  display.setCursor(242, 509);
+  printTwoDigits(day);
+  display.print('.');
+  printTwoDigits(month);
+  display.print(".20");
+  printTwoDigits(year);
+
+  // Send only what changed
+  display.partialUpdate(true);
+
+  // An update takes a fraction of a second, so a fixed delay would let the clock drift
+  // and skip seconds. Instead, keep asking the clock until the second has changed.
+  uint8_t shownSecond = second;
+  while (second == shownSecond) {
+    display.rtc.getTime(&hour, &minute, &second, &subSeconds, NULL, NULL);
+  }
 }
